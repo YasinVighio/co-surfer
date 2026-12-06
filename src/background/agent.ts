@@ -14,6 +14,7 @@ import { compactTurn } from '@/storage/conversation';
 import { IDLE_STATE, type PendingState, type TaskState } from '@/storage/task';
 import { SkillError } from './context/tabs';
 import { evaluate } from './gate';
+import { compactForModel } from './prune';
 import { ModelError, type ChatMessage, type ModelProvider, type ToolCall } from './model/provider';
 
 export const ASK_MAX_STEPS = 8;
@@ -43,7 +44,10 @@ Work like a person using the page:
 - You do have access to the included tab. Never tell the user you cannot access or interact with the page unless a tool returned an error saying so. Look first: call read_page.
 - Each control in read_page and find_elements shows where it is ("in header", "in dialog"), the item it belongs to ("near ..."), and hints for icon-only controls. Always choose the control whose "near" text names the item the user means; the closest-looking button is not always the right one. If two items could match, ask the user which.
 - If you cannot find what you need, search with find_elements using several words and synonyms (cart, basket, bag), then explore like a person would: open menus and drawers (click the hamburger or icon), expand collapsed sections, hover a card to reveal buttons, scroll down to load more, and look inside dialogs. Controls marked hidden are not visible yet; open whatever contains them first. Controls marked below-fold are visible after scrolling and are scrolled into view for you when you click them.
+- If find_elements finds nothing, call search_page_source: it searches the page's whole DOM source (hidden nodes, attributes, scripts, shadow roots) and gives ids for controls it finds. If a click fails or a control is hidden, call inspect_element to see why (covered, hidden, what opens it). read_console and read_network show page errors and failed requests when Developer tools access is on.
 - After any click, navigation, or change, read the page again before the next step: ids are only valid for the page as it was.
+
+Use tokens sparingly: read_page returns a lot, so call it once per new page state, not after every thought. Prefer find_elements or search_page_source when you already know what you are looking for. Old page reads are dropped from your history, so note what you need from them in your own words. Keep replies and plans short.
 
 How to work:
 - For a task with several steps, call present_plan once first (each step with its risk), then follow the approved plan. For one simple action, just do it.
@@ -269,13 +273,14 @@ export class TaskRunner {
         const maxSteps = state.mode === 'agent' ? settings.maxSteps : ASK_MAX_STEPS;
         if (state.steps >= maxSteps) throw new LimitError(`Step limit reached (${maxSteps}). Ask me to continue if you want more.`);
         const system = `${systemPrompt(state.mode)}\n\n${await d.describeContext()}`;
-        state = { ...state, steps: state.steps + 1, tokens: state.tokens + estimateTokens(system, history) };
+        const messages = compactForModel(history);
+        state = { ...state, steps: state.steps + 1, tokens: state.tokens + estimateTokens(system, messages) };
         if (state.tokens > settings.maxTaskTokens) throw new LimitError('Token budget for this task reached. Start a new task to continue.');
         await d.saveTask(state);
 
         const result = await d.createProvider(settings, state.model).generate({
           system,
-          messages: history,
+          messages,
           tools: toolSpecs(state.mode),
           signal,
           onText: (text) => d.emit({ type: 'chat.delta', text }),

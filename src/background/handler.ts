@@ -6,10 +6,12 @@ import { listAllowances, revokeAllowance } from '@/storage/allowances';
 import { AttachmentError, addAttachment, clearAttachments, removeAttachment } from '@/storage/attachments';
 import { clearHistory, loadHistory } from '@/storage/conversation';
 import { appendDiag, clearDiag, getDiag } from '@/storage/diagnostics';
+import { clearUsage, getUsage } from '@/storage/usage';
 import { clearModels } from '@/storage/models';
 import { loadSettings, updateSettings } from '@/storage/settings';
 import { toDisplay } from './agent';
 import { AuthError, fetchLogin, pollDeviceFlow, startDeviceFlow } from './auth';
+import { fetchCopilotQuota } from './model/copilot';
 import { createProvider, getModels, resolveModel } from './model';
 import { ModelError } from './model/provider';
 import { runner } from './runner';
@@ -80,6 +82,24 @@ export async function handleRequest(req: Request): Promise<Response<Request['typ
       return { ok: true, data: { entries: (await getDiag()).slice(-60).reverse() } };
     case 'diagnostics.clear':
       await clearDiag();
+      return { ok: true, data: {} };
+    case 'quota.get': {
+      const settings = await loadSettings();
+      if (!settings.apiKey) throw new ModelError(NOT_SIGNED_IN);
+      const started = Date.now();
+      try {
+        const data = await fetchCopilotQuota(settings.apiKey);
+        void appendDiag({ what: 'quota', ok: true, ms: Date.now() - started, detail: `${data.quotas.length} allowance(s)${data.plan ? `, plan ${data.plan}` : ''}` });
+        return { ok: true, data };
+      } catch (e) {
+        void appendDiag({ what: 'quota', ok: false, ms: Date.now() - started, detail: e instanceof Error ? e.message.slice(0, 300) : 'failed' });
+        throw e;
+      }
+    }
+    case 'usage.get':
+      return { ok: true, data: await getUsage() };
+    case 'usage.clear':
+      await clearUsage();
       return { ok: true, data: {} };
 
     // ---- Chat and context --------------------------------------------------------------

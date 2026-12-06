@@ -1,5 +1,7 @@
 import { z } from 'zod';
 import type { ModelInfo, RawModel } from '@/shared/models';
+import type { Quota, QuotaSummary } from '@/shared/quota';
+import type { UsageCall } from '@/shared/usage';
 import {
   ModelError,
   type ChatMessage,
@@ -21,19 +23,25 @@ export interface CopilotOptions {
   fetchImpl?: typeof fetch;
   // Content-free diagnostics hook (status, timing, error text). Never receives tokens or prompts.
   log?: (e: { what: string; ok: boolean; ms: number; detail: string }) => void;
+  // Token counts for each completed call (reported by the service, or estimated).
+  onUsage?: (u: UsageCall) => void;
 }
 
 // ---- Wire formats (parsed leniently: the service sends many nullable and extra fields) -----
 
 const ToolCallSchema = z.object({ id: z.string(), function: z.object({ name: z.string(), arguments: z.string() }) });
 
+const UsageSchema = z.object({ prompt_tokens: z.number().nullish(), completion_tokens: z.number().nullish() }).nullish();
+
 const CompletionSchema = z.object({
+  usage: UsageSchema,
   choices: z
     .array(z.object({ message: z.object({ content: z.string().nullish(), tool_calls: z.array(ToolCallSchema).nullish() }) }))
     .min(1),
 });
 
 const ChunkSchema = z.object({
+  usage: UsageSchema,
   choices: z
     .array(
       z.object({
@@ -338,6 +346,7 @@ export async function readSse(body: ReadableStream<Uint8Array>, onText?: (d: str
   let buffer = '';
   let text = '';
   const calls = new Map<number, ToolCall>();
+  let usage: GenerateResult['usage'];
 
   const handle = (line: string) => {
     if (!line.startsWith('data:')) return;
@@ -351,6 +360,9 @@ export async function readSse(body: ReadableStream<Uint8Array>, onText?: (d: str
     }
     const parsed = ChunkSchema.safeParse(json);
     if (!parsed.success) return;
+    if (parsed.data.usage?.prompt_tokens != null) {
+      usage = { promptTokens: parsed.data.usage.prompt_tokens, completionTokens: parsed.data.usage.completion_tokens ?? 0 };
+    }
     for (const choice of parsed.data.choices ?? []) {
       const delta = choice.delta;
       if (!delta) continue;
@@ -385,7 +397,7 @@ export async function readSse(body: ReadableStream<Uint8Array>, onText?: (d: str
     .map(([, c]) => c)
     .filter((c) => c.name)
     .map((c, i) => ({ ...c, id: c.id || `call_${i}` }));
-  return { text, toolCalls };
+  return { text, toolCalls, ...(usage ? { usage } : {}) };
 }
 
 export function createCopilotProvider(opts: CopilotOptions): ModelProvider {
@@ -399,7 +411,7 @@ export function createCopilotProvider(opts: CopilotOptions): ModelProvider {
       const body = {
         model: opts.model,
         messages: [{ role: 'system', content: system }, ...messages.map(toWire)],
-        ...(onText ? { stream: true } : {}),
+        ...(onText ? { stream: true, stream_options: { include_usage: true } } : {}),
         ...(tools?.length ? { tools: tools.map((t) => ({ type: 'function', function: t })) } : {}),
       };
 
@@ -424,10 +436,19 @@ export function createCopilotProvider(opts: CopilotOptions): ModelProvider {
           result = {
             text: message.content ?? '',
             toolCalls: (message.tool_calls ?? []).map((c) => ({ id: c.id, name: c.function.name, arguments: c.function.arguments })),
+            ...(parsed.data.usage?.prompt_tokens != null ? { usage: { promptTokens: parsed.data.usage.prompt_tokens, completionTokens: parsed.data.usage.completion_tokens ?? 0 } } : {}),
           };
           if (onText && result.text) onText(result.text);
         }
         if (!result.text && !result.toolCalls.length) throw new ModelError('The model returned an empty reply. Try again or pick another model.');
+        const estimate = (chars: number) => Math.ceil(chars / 4);
+        opts.onUsage?.({
+          at: Date.now(),
+          model: opts.model,
+          prompt: result.usage?.promptTokens ?? estimate(JSON.stringify(body.messages).length + JSON.stringify(body.tools ?? []).length),
+          completion: result.usage?.completionTokens ?? estimate(result.text.length + result.toolCalls.reduce((n, c) => n + c.name.length + c.arguments.length, 0)),
+          estimated: !result.usage,
+        });
         log(true, result.toolCalls.length ? `${result.toolCalls.length} tool call(s)` : 'reply');
         return result;
       } catch (e) {
@@ -436,4 +457,72 @@ export function createCopilotProvider(opts: CopilotOptions): ModelProvider {
       }
     },
   };
+}
+
+// ---- Account allowance ----------------------------------------------------------------------
+
+const QUOTA_LABELS: Record<string, string> = { premium_interactions: 'Premium requests', chat: 'Chat messages', completions: 'Code completions' };
+const SnapshotSchema = z.object({
+  entitlement: z.number().nullish(),
+  remaining: z.number().nullish(),
+  percent_remaining: z.number().nullish(),
+  unlimited: z.boolean().nullish(),
+  overage_count: z.number().nullish(),
+});
+const QuotaInfoSchema = z.object({
+  copilot_plan: z.string().nullish(),
+  quota_reset_date: z.string().nullish(),
+  limited_user_reset_date: z.string().nullish(),
+  quota_snapshots: z.record(z.string(), SnapshotSchema).nullish(),
+  // Free-plan accounts report plain counters instead of snapshots.
+  monthly_quotas: z.record(z.string(), z.number()).nullish(),
+  limited_user_quotas: z.record(z.string(), z.number()).nullish(),
+});
+
+// What GitHub shows on its Copilot settings page. The endpoint is undocumented, so every field is
+// optional and a missing or changed shape produces a clear error instead of wrong numbers.
+export async function fetchCopilotQuota(token: string, fetchImpl: typeof fetch = fetch): Promise<QuotaSummary> {
+  const res = await fetchImpl(USER_INFO, { headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' }, cache: 'no-store' });
+  if (!res.ok) {
+    throw new ModelError(
+      res.status === 401 || res.status === 403
+        ? 'GitHub would not show the Copilot allowance for this sign-in. Sign in again with GitHub, or this account type may not expose it.'
+        : `GitHub could not report the Copilot allowance (${res.status}).`,
+    );
+  }
+  const parsed = QuotaInfoSchema.safeParse(await res.json().catch(() => null));
+  if (!parsed.success) throw new ModelError('GitHub returned the Copilot allowance in an unexpected format.');
+  const d = parsed.data;
+
+  const quotas: Quota[] = Object.entries(d.quota_snapshots ?? {}).map(([id, q]) => {
+    const unlimited = q.unlimited === true;
+    const used = q.entitlement != null && q.remaining != null ? Math.max(0, q.entitlement - q.remaining) : undefined;
+    return {
+      id,
+      label: QUOTA_LABELS[id] ?? id.replace(/_/g, ' '),
+      unlimited,
+      ...(q.entitlement != null ? { entitlement: q.entitlement } : {}),
+      ...(q.remaining != null ? { remaining: q.remaining } : {}),
+      ...(used !== undefined ? { used } : {}),
+      ...(q.percent_remaining != null ? { percentUsed: Math.min(100, Math.max(0, 100 - q.percent_remaining)) } : {}),
+      ...(q.overage_count ? { overage: q.overage_count } : {}),
+    };
+  });
+  if (!quotas.length) {
+    for (const [id, total] of Object.entries(d.monthly_quotas ?? {})) {
+      const remaining = d.limited_user_quotas?.[id];
+      if (remaining === undefined || total <= 0) continue;
+      quotas.push({
+        id,
+        label: QUOTA_LABELS[id] ?? id,
+        unlimited: false,
+        entitlement: total,
+        remaining,
+        used: Math.max(0, total - remaining),
+        percentUsed: Math.min(100, Math.max(0, ((total - remaining) / total) * 100)),
+      });
+    }
+  }
+  const resetDate = d.quota_reset_date ?? d.limited_user_reset_date;
+  return { ...(d.copilot_plan ? { plan: d.copilot_plan } : {}), ...(resetDate ? { resetDate } : {}), quotas, fetchedAt: Date.now() };
 }

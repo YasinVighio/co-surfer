@@ -1,6 +1,8 @@
 import { z } from 'zod';
 import { AttachmentMetaSchema, ParsedAttachmentSchema } from './attachments';
 import { DiagnosticEntrySchema } from './diagnostics';
+import { QuotaSummarySchema } from './quota';
+import { UsageSummarySchema } from './usage';
 import { ModelInfoSchema, RawModelSchema } from './models';
 import { PublicSettingsSchema, SettingsUpdateSchema } from './settings';
 import {
@@ -103,6 +105,9 @@ export const RequestSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('models.list'), refresh: z.boolean().optional() }),
   z.object({ type: z.literal('diagnostics.get') }),
   z.object({ type: z.literal('diagnostics.clear') }),
+  z.object({ type: z.literal('quota.get') }),
+  z.object({ type: z.literal('usage.get') }),
+  z.object({ type: z.literal('usage.clear') }),
 ]);
 export type Request = z.infer<typeof RequestSchema>;
 
@@ -150,6 +155,9 @@ export const ResponseSchemas = {
   'models.list': Ok(z.object({ models: z.array(ModelInfoSchema), fetchedAt: z.number(), source: z.string().optional(), all: z.array(RawModelSchema).optional(), defaultModel: z.string() })),
   'diagnostics.get': Ok(z.object({ entries: z.array(DiagnosticEntrySchema) })),
   'diagnostics.clear': Ok(z.object({})),
+  'quota.get': Ok(QuotaSummarySchema),
+  'usage.get': Ok(UsageSummarySchema),
+  'usage.clear': Ok(z.object({})),
 } as const satisfies Record<Request['type'], z.ZodType>;
 
 export type ResponseData<T extends Request['type']> = z.infer<(typeof ResponseSchemas)[T]>['data'];
@@ -218,6 +226,13 @@ export const ContentRequestSchema = z.discriminatedUnion('type', [
     file: z.object({ name: z.string().max(200), mime: z.string().max(100), content: z.string().max(5_000_000) }).optional(),
   }),
   z.object({ type: z.literal('content.clear') }),
+  // Searches the live DOM source (hidden nodes, attributes, scripts, shadow roots, same-origin
+  // iframes) for controls the visible snapshot missed.
+  z.object({ type: z.literal('content.search'), query: z.string().min(1).max(200), max: z.number().int().min(1).max(30).optional() }),
+  // DevTools-style facts about one element: markup, styles, what covers it, what opens it.
+  z.object({ type: z.literal('content.inspect'), elementId: ElementId }),
+  // Screen position of an element's centre, for real mouse input through the debugger.
+  z.object({ type: z.literal('content.locate'), elementId: ElementId }),
   z.object({
     type: z.literal('content.scroll'),
     direction: z.enum(['up', 'down', 'top', 'bottom']).optional(),

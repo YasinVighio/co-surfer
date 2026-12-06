@@ -15,7 +15,7 @@ export interface Registry {
 
 export const createRegistry = (): Registry => ({ elements: new Map(), forms: new Map() });
 
-const INTERACTIVE =
+export const INTERACTIVE =
   'a[href], button, input, select, textarea, summary, [role="button"], [role="link"], [role="checkbox"], [role="radio"], [role="tab"], [role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"], [role="option"], [role="combobox"], [role="searchbox"], [role="switch"], [contenteditable="true"]';
 
 function isHiddenByStyle(el: Element): boolean {
@@ -32,7 +32,7 @@ export function isVisible(el: Element): boolean {
   return true;
 }
 
-function clean(text: string | null | undefined, max: number): string {
+export function clean(text: string | null | undefined, max: number): string {
   return (text ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
 }
 
@@ -156,7 +156,7 @@ function contextOf(el: Element, ownLabel: string): string {
   return clean(best.replace(ownLabel, ' '), 140);
 }
 
-function inViewport(el: Element): boolean {
+export function inViewport(el: Element): boolean {
   const win = el.ownerDocument.defaultView;
   const r = el.getBoundingClientRect();
   if (!win || (r.width === 0 && r.height === 0)) return true;

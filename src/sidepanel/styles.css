@@ -249,3 +249,13 @@ details > summary::-webkit-details-marker { display: none; }
 .skeleton { height: 14px; border-radius: 7px; background: linear-gradient(90deg, var(--surface-2), var(--surface-3), var(--surface-2)); background-size: 200% 100%; animation: shimmer 1.2s infinite; }
 @keyframes shimmer { to { background-position: -200% 0; } }
 pre { white-space: pre-wrap; margin: 0; }
+
+.item .it-value { font-weight: 600; font-variant-numeric: tabular-nums; }
+.usage-bars { display: flex; align-items: flex-end; gap: 4px; height: 56px; width: 100%; }
+.usage-col { flex: 1; height: 100%; display: flex; align-items: flex-end; }
+.usage-bar { width: 100%; background: var(--accent, #0a84ff); border-radius: 3px 3px 0 0; opacity: .85; }
+
+.quota-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; width: 100%; }
+.quota-track { height: 8px; width: 100%; border-radius: 999px; background: var(--accent-soft); overflow: hidden; }
+.quota-fill { height: 100%; border-radius: 999px; background: var(--accent); }
+.quota-fill.quota-high { background: #ff453a; }

@@ -105,7 +105,7 @@ Create a downloadable file (CSV, Markdown, JSON, TXT) from data in the task.
 ### `read_page`
 Simplified snapshot of the active (or specified included) tab: title, URL, headings, visible text (open dialogs first), and numbered interactive elements. Each element shows its role and label, its region (header, nav, main, dialog, ...), the item or card it belongs to (`near`), a hint for icon-only controls, and flags such as `hidden`, `below-fold`, `collapsed`. Plain divs and icons with a pointer cursor are detected as `clickable`. Visible elements are listed before hidden ones, and the element list has its own share of the size budget so a busy page cannot push controls out.
 - Risk: `read` | Modes: all
-- Notes: size-capped (default 24,000 characters per tab); hidden and off-screen elements flagged.
+- Notes: size-capped (default 16,000 characters per tab); hidden and off-screen elements flagged.
 
 ### `take_screenshot`
 Capture the visible viewport for visual grounding.
@@ -114,6 +114,26 @@ Capture the visible viewport for visual grounding.
 ### `find_elements`
 Search the page for controls by words. Matches the control's label, the item or card it belongs to ("near"), its region, and hints such as `cart`; own-label matches rank higher. Hidden controls are included and marked so the agent knows what to open first.
 - Input: `query`, `role?`, `tabId?` (default: the active included tab), `includeHidden?`
+- Risk: `read` | Modes: all
+
+### `search_page_source`
+Search the page's underlying DOM source for a word or phrase: hidden nodes, attribute values (`aria-label`, `id`, `class`, `data-*`), inline scripts and JSON, open shadow roots, same-origin iframes. Plain DOM APIs only (no libraries, no page script execution). Matches that belong to a control carry an id usable with `click_element` or `inspect_element`. `find_elements` falls back to this automatically when the visible controls have no match.
+- Input: `query`, `tabId?`
+- Risk: `read` | Modes: all
+
+### `inspect_element`
+DevTools-style facts about one element id: markup, size, key styles, whether and why it is hidden, whether something covers it, and the controls that open it (`aria-controls`, `data-target`, `href="#id"`).
+- Input: `elementId`, `tabId?`
+- Risk: `read` | Modes: all
+
+### `read_console`
+Recent console messages and uncaught errors of a tab, through the browser's debugger. Needs Settings, Agent, "Developer tools access". Capture starts on first use.
+- Input: `level?` (`all`, `warning`, `error`), `tabId?`
+- Risk: `read` | Modes: all
+
+### `read_network`
+Recent network requests of a tab: method, URL path (query values removed), status, failures. No headers or bodies. Needs "Developer tools access".
+- Input: `failedOnly?`, `filter?`, `tabId?`
 - Risk: `read` | Modes: all
 
 ### `extract_data`
@@ -186,7 +206,7 @@ Click by id. Highlights the target on the page while approval is pending.
 - Risk: from the classifier | Modes: Agent
 
 ### `hover_element`
-Move the mouse over a visible element (mouseover, mouseenter, mousemove, plus its ancestors) to open hover menus or reveal buttons on a card. Scripts cannot trigger pure-CSS `:hover` styles; if nothing appears, click the control that opens the menu instead.
+Move the mouse over a visible element (mouseover, mouseenter, mousemove, plus its ancestors) to open hover menus or reveal buttons on a card. With "Developer tools access" on, the real mouse is moved through the debugger, which also opens pure-CSS `:hover` menus. Without it, simulated events cannot trigger CSS `:hover`; if nothing appears, click the control that opens the menu instead.
 - Input: `elementId`, `tabId?`
 - Risk: `read` | Modes: Agent
 

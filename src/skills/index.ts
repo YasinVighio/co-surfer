@@ -10,16 +10,20 @@ import * as get_selection from './get_selection';
 import * as get_tab_context from './get_tab_context';
 import * as go_back from './go_back';
 import * as hover_element from './hover_element';
+import * as inspect_element from './inspect_element';
 import * as list_attachments from './list_attachments';
 import * as list_tabs from './list_tabs';
 import * as navigate_to from './navigate_to';
 import * as open_tab from './open_tab';
 import * as present_plan from './present_plan';
 import * as read_attachment from './read_attachment';
+import * as read_console from './read_console';
+import * as read_network from './read_network';
 import * as read_page from './read_page';
 import * as read_tab from './read_tab';
 import * as scroll_page from './scroll_page';
 import * as search_attachment from './search_attachment';
+import * as search_page_source from './search_page_source';
 import * as select_option from './select_option';
 import * as submit_form from './submit_form';
 import * as switch_tab from './switch_tab';
@@ -35,6 +39,10 @@ export const SKILLS: Record<string, SkillModule> = {
   read_tab,
   read_page,
   find_elements,
+  search_page_source,
+  inspect_element,
+  read_console,
+  read_network,
   extract_data,
   get_selection,
   list_attachments,

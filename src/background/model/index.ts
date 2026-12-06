@@ -1,3 +1,4 @@
+import { recordUsage } from '@/storage/usage';
 import { pickDefaultModel, type ModelInfo, type ModelList } from '@/shared/models';
 import type { Settings } from '@/shared/settings';
 import { appendDiag } from '@/storage/diagnostics';
@@ -54,7 +55,7 @@ export function createProvider(settings: Settings, requestedModel?: string): Mod
   return {
     async generate(params) {
       const model = await resolveModel(settings, requestedModel);
-      return createCopilotProvider({ token: settings.apiKey, model, integrationId: settings.integrationId, editorVersion: settings.editorVersion, apiVersion: settings.apiVersion, log }).generate(params);
+      return createCopilotProvider({ token: settings.apiKey, model, integrationId: settings.integrationId, editorVersion: settings.editorVersion, apiVersion: settings.apiVersion, log, onUsage: (u) => void recordUsage(u) }).generate(params);
     },
   };
 }

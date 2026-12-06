@@ -54,7 +54,7 @@ export function elementLine(e: SnapshotElement): string {
   ];
   const type = e.type ? `(${e.type})` : '';
   const hint = e.hint ? ` (hint: ${e.hint})` : '';
-  const where = e.region ? ` in ${e.region}` : '';
+  const where = e.region && e.region !== 'main' ? ` in ${e.region}` : '';
   const near = e.context ? ` near "${e.context}"` : '';
   return `[${e.id}] ${e.role}${type} "${e.label}"${hint}${where}${near}${flags.length ? ` {${flags.join(',')}}` : ''}`;
 }
@@ -101,4 +101,24 @@ export function extractionToText(x: Extraction): string {
   );
   const lists = x.lists.map((l, i) => `List ${i + 1}\n${l.items.map((it) => `- ${it}`).join('\n')}`);
   return [...tables, ...lists].join('\n\n') || 'No tables or lists found.';
+}
+
+// Result of searching the page source for controls the visible snapshot missed.
+export const SourceMatchSchema = z.object({
+  // Set when the match is, or sits inside or next to, a control the agent can act on.
+  id: z.string().max(20).optional(),
+  role: z.string().max(40).optional(),
+  label: z.string().max(200).optional(),
+  visible: z.boolean(),
+  path: z.string().max(300),
+  snippet: z.string().max(300),
+});
+export type SourceMatch = z.infer<typeof SourceMatchSchema>;
+
+export const SearchResultSchema = z.object({ matches: z.array(SourceMatchSchema).max(30), total: z.number().int() });
+export type SearchResult = z.infer<typeof SearchResultSchema>;
+
+export function sourceMatchLine(m: SourceMatch): string {
+  const who = m.id ? `[${m.id}] ${m.role ?? 'element'} "${m.label ?? ''}"${m.visible ? '' : ' {hidden}'} ` : `(no control) ${m.visible ? '' : '{hidden} '}`;
+  return `${who}at ${m.path}\n    ${m.snippet}`;
 }

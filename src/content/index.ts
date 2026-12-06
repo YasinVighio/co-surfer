@@ -1,6 +1,7 @@
 import { ContentRequestSchema } from '@/shared/messages';
-import { clearHighlight, execute, prepare, scroll, waitFor } from './actions';
-import { buildSnapshot, createRegistry, extractStructured, getSelectionText } from './snapshot';
+import { clearHighlight, execute, prepare, resolve, scroll, waitFor } from './actions';
+import { inspectElement, searchSource } from './search';
+import { buildSnapshot, createRegistry, extractStructured, getSelectionText, isVisible } from './snapshot';
 
 // Content scripts snapshot pages and run a fixed set of actions only; no model logic, no secrets,
 // and never any model-generated code (FR-AGT-03). Injection is idempotent: executeScript may run
@@ -45,6 +46,29 @@ if (!g[flag]) {
         clearHighlight(document);
         sendResponse({ ok: true, data: {} });
         return false;
+      case 'content.search':
+        sendResponse({ ok: true, data: searchSource(document, registry, req.query, req.max) });
+        return false;
+      case 'content.inspect': {
+        const r = resolve(registry, req.elementId);
+        sendResponse('error' in r ? { ok: false, error: r.error } : { ok: true, data: { text: inspectElement(document, registry, r.el) } });
+        return false;
+      }
+      case 'content.locate': {
+        const r = resolve(registry, req.elementId);
+        if ('error' in r) {
+          sendResponse({ ok: false, error: r.error });
+          return false;
+        }
+        if (!isVisible(r.el)) {
+          sendResponse({ ok: false, error: 'That element is hidden; reveal it first.' });
+          return false;
+        }
+        r.el.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' as ScrollBehavior });
+        const b = r.el.getBoundingClientRect();
+        sendResponse({ ok: true, data: { x: Math.round(b.left + b.width / 2), y: Math.round(b.top + b.height / 2) } });
+        return false;
+      }
       case 'content.scroll':
         sendResponse(scroll(document, registry, req));
         return false;

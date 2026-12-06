@@ -19,5 +19,6 @@
     }
   },
   "permissions": ["sidePanel", "tabs", "activeTab", "scripting", "storage"],
+  "optional_permissions": ["debugger"],
   "host_permissions": ["<all_urls>"]
 }

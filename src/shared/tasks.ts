@@ -103,7 +103,7 @@ export const ActionLogEntrySchema = z.object({
   at: z.number(),
   skill: z.string().max(60),
   risk: RiskSchema,
-  decision: z.enum(['auto', 'approved', 'allowance', 'denied', 'blocked']),
+  decision: z.enum(['auto', 'approved', 'allowance', 'setting', 'denied', 'blocked']),
   origin: z.string().max(300).optional(),
   summary: z.string().max(300),
 });

@@ -57,6 +57,12 @@ export const SettingsSchema = z.object({
   maxTaskTokens: z.number().int().min(10_000).max(2_000_000),
   questionBudget: z.number().int().min(0).max(20),
   planAutoStart: z.boolean(),
+  // Run changing actions (typing, clicking, submitting forms) without an approval card each time.
+  allowAllActions: z.boolean(),
+  // Also skip approval for irreversible actions (purchases, deletions). Only counts with allowAllActions.
+  allowIrreversible: z.boolean(),
+  // Browser DevTools access (console, network, real mouse input); needs the optional debugger permission.
+  devTools: z.boolean(),
   sensitiveFieldSites: z.array(z.string().trim().min(1).max(200)).max(50),
 });
 export type Settings = z.infer<typeof SettingsSchema>;
@@ -75,13 +81,16 @@ export const DEFAULT_SETTINGS: Settings = {
   allowIncognito: false,
   denylist: DEFAULT_DENYLIST,
   maxTabs: 5,
-  snapshotMaxChars: 24_000,
+  snapshotMaxChars: 16_000,
   maxAttachmentChars: 2_000_000,
   maxSteps: 50,
   maxConsecutiveFailures: 3,
   maxTaskTokens: 500_000,
   questionBudget: 8,
   planAutoStart: false,
+  allowAllActions: false,
+  allowIrreversible: false,
+  devTools: false,
   sensitiveFieldSites: [],
 };
 

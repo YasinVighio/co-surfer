@@ -26,7 +26,8 @@ A browser agent that reads untrusted pages, tabs, and files while acting in a lo
 
 ### Risk-based approvals
 - Every action has a risk level: `read`, `write`, `irreversible`. A skill's level is a floor; the gate raises it using the classified risk of the exact target (label, role, form method, link path), defaulting higher when unsure.
-- `irreversible` always requires per-action approval.
+- `irreversible` requires per-action approval unless the user turned on both "Allow all actions" and "Include irreversible actions" in Settings.
+- "Allow all actions" (off by default) is the user's own standing approval for `write` actions: no approval cards for typing, clicking, or submitting forms, including cross-site chains and uploads. Every such action is still recorded in the action log (decision `setting`), Stop still works, and passwords, card numbers, one-time codes, the denylist, and Explore mode's read-only rule are unaffected.
 - `write` requires approval unless covered by a scoped, expiring, revocable allowance: site origin plus skill, 15 minutes, listed and revocable in settings.
 - Approval cards show: risk badge, action, target (highlighted on the page by a closed-shadow-root overlay), values (editable for typing and dropdowns), and destination origin. Irreversible cards focus Deny by default, and Esc denies.
 - `attach_file_to_input` always requires approval, showing file name and destination origin; allowances never apply.
@@ -70,7 +71,7 @@ A browser agent that reads untrusted pages, tabs, and files while acting in a lo
 - In unattended runs, pause and notify on any `write` or `irreversible` decision; never guess.
 
 ### Permissions
-- `activeTab` where sufficient; `debugger` optional and requested only for network observation or CDP-based input.
+- `activeTab` where sufficient; `debugger` optional, requested from Settings only when the user turns on "Developer tools access".
 - `<all_urls>` host access required for general automation; disclosed in onboarding and store listing.
 - Any new permission requires a justification entry here.
 
@@ -85,7 +86,7 @@ A browser agent that reads untrusted pages, tabs, and files while acting in a lo
 | `offscreen` | Long-lived or DOM-dependent work (parsing, streams) |
 | `alarms` | Resume and housekeeping for short-lived workers |
 | `notifications` (if added) | Alert user to pending questions when panel is closed |
-| `debugger` (optional) | Network observation during exploration |
+| `debugger` (optional) | Developer tools access, user-enabled: console and network log (URL paths only, no headers, bodies, or query values), and real mouse hover. Never used to evaluate JavaScript on a page. Chrome shows its debugging banner while attached; the tab is detached after 60 s of inactivity. |
 | host `<all_urls>` | Automation across arbitrary sites |
 
 ### Secrets

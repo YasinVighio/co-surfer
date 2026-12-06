@@ -3,6 +3,8 @@ import type { ComponentChildren } from 'preact';
 import type { DiagnosticEntry } from '@/shared/diagnostics';
 import type { PublicSettings, SettingsUpdate } from '@/shared/settings';
 import type { ActionLogEntry, Allowance } from '@/shared/tasks';
+import type { QuotaSummary } from '@/shared/quota';
+import type { UsageSummary } from '@/shared/usage';
 import { AccountSection } from './AccountSection';
 import { Banner, type Notice } from './Banner';
 import type { ModelsState } from './useModels';
@@ -139,6 +141,129 @@ function ActionLog() {
   );
 }
 
+const fmt = (n: number) => (n >= 10_000 ? `${(n / 1000).toFixed(n >= 100_000 ? 0 : 1)}k` : String(n));
+
+function CopilotQuota({ signedIn }: { signedIn: boolean }) {
+  const [q, setQ] = useState<QuotaSummary | null>(null);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const load = async () => {
+    setBusy(true);
+    const r = await send({ type: 'quota.get' });
+    setBusy(false);
+    if (r.ok) {
+      setQ(r.data);
+      setError('');
+    } else setError(r.error);
+  };
+  useEffect(() => {
+    if (signedIn) void load();
+  }, [signedIn]);
+  const num = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(1));
+  const asText = () =>
+    q ? [`Plan: ${q.plan ?? 'unknown'}${q.resetDate ? `, resets ${q.resetDate}` : ''}`, ...q.quotas.map((x) => `${x.label}: ${x.unlimited ? 'unlimited' : `${num(x.used ?? 0)} of ${num(x.entitlement ?? 0)} used (${Math.round(x.percentUsed ?? 0)}%)`}`)].join('\n') : '';
+  return (
+    <Group title="Copilot allowance" footer="What GitHub reports for your whole account, including use in VS Code and on github.com. Premium requests are counted by GitHub per request and model, not in tokens. GitHub does not publish this endpoint, so it may be unavailable for some accounts.">
+      {!signedIn && <div class="item"><span class="muted">Sign in to see your allowance.</span></div>}
+      {error && <div class="item-col"><div class="result result-err" role="alert">{error}</div></div>}
+      {q && (
+        <>
+          <div class="item">
+            <div class="it-main">
+              <span class="it-title">Plan</span>
+              <span class="it-sub">{q.resetDate ? `Resets ${new Date(q.resetDate).toLocaleDateString()}` : 'Reset date not reported'}</span>
+            </div>
+            <span class="it-value">{q.plan ?? 'Unknown'}</span>
+          </div>
+          {q.quotas.map((x) => (
+            <div class="item-col" key={x.id}>
+              <div class="quota-head">
+                <span class="it-title">{x.label}</span>
+                <span class="it-value">{x.unlimited ? 'Unlimited' : `${num(x.used ?? 0)} / ${num(x.entitlement ?? 0)}`}</span>
+              </div>
+              {!x.unlimited && (
+                <>
+                  <div class="quota-track" role="progressbar" aria-label={`${x.label} used`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(x.percentUsed ?? 0)}>
+                    <div class={`quota-fill${(x.percentUsed ?? 0) >= 90 ? ' quota-high' : ''}`} style={{ width: `${x.percentUsed ?? 0}%` }} />
+                  </div>
+                  <span class="it-sub">{Math.round(x.percentUsed ?? 0)}% used{x.remaining !== undefined ? ` · ${num(x.remaining)} left` : ''}{x.overage ? ` · ${num(x.overage)} over the allowance` : ''}</span>
+                </>
+              )}
+            </div>
+          ))}
+          {q.quotas.length === 0 && <div class="item"><span class="muted">GitHub did not report any allowance details for this account.</span></div>}
+        </>
+      )}
+      <div class="item">
+        {q && <CopyButton text={asText} />}
+        <button type="button" class="btn" disabled={!signedIn || busy} onClick={() => void load()}><RefreshIcon size={14} /> {busy ? 'Loading…' : 'Refresh'}</button>
+      </div>
+    </Group>
+  );
+}
+
+function TokenUsage() {
+  const [u, setU] = useState<UsageSummary | null>(null);
+  const load = () => send({ type: 'usage.get' }).then((r) => r.ok && setU(r.data));
+  useEffect(() => void load(), []);
+  if (!u) return null;
+  const sum = (days: UsageSummary['days']) => days.reduce((a, d) => ({ calls: a.calls + d.calls, prompt: a.prompt + d.prompt, completion: a.completion + d.completion }), { calls: 0, prompt: 0, completion: 0 });
+  const today = sum(u.days.slice(-1));
+  const week = sum(u.days.slice(-7));
+  const total = u.byModel.reduce((a, m) => ({ calls: a.calls + m.calls, prompt: a.prompt + m.prompt, completion: a.completion + m.completion }), { calls: 0, prompt: 0, completion: 0 });
+  const peak = Math.max(1, ...u.days.map((d) => d.prompt + d.completion));
+  const row = (label: string, t: { calls: number; prompt: number; completion: number }) => (
+    <div class="item">
+      <div class="it-main">
+        <span class="it-title">{label}</span>
+        <span class="it-sub">{t.calls} request{t.calls === 1 ? '' : 's'} · {fmt(t.prompt)} in · {fmt(t.completion)} out</span>
+      </div>
+      <span class="it-value">{fmt(t.prompt + t.completion)}</span>
+    </div>
+  );
+  const asText = () =>
+    [
+      `Tokens since ${stamp(u.since)}: ${total.prompt} in, ${total.completion} out, ${total.calls} requests`,
+      ...u.byModel.map((m) => `${m.model}: ${m.prompt} in, ${m.completion} out, ${m.calls} requests`),
+      ...u.recent.map((c) => `${stamp(c.at)} ${c.model}: ${c.prompt} in, ${c.completion} out${c.estimated ? ' (estimated)' : ''}`),
+    ].join('\n');
+  return (
+    <Group title="Token usage" footer={`Counted on this device since ${new Date(u.since).toLocaleDateString()}. "In" is what was sent to the model (the conversation, page reads and tool list), "out" is what it wrote.${u.estimatedCalls ? ` ${u.estimatedCalls} request(s) were estimated because GitHub did not report usage.` : ''}`}>
+      {row('Today', today)}
+      {row('Last 7 days', week)}
+      {row('All time', total)}
+      <div class="item-col">
+        <div class="usage-bars" role="img" aria-label="Tokens per day, last 14 days">
+          {u.days.map((d) => (
+            <div key={d.date} class="usage-col" title={`${d.date}: ${d.prompt + d.completion} tokens`}>
+              <div class="usage-bar" style={{ height: `${Math.max(2, ((d.prompt + d.completion) / peak) * 100)}%` }} />
+            </div>
+          ))}
+        </div>
+        <span class="it-sub">Last 14 days</span>
+      </div>
+      {u.byModel.map((m) => row(m.model, m))}
+      {u.recent.length > 0 && (
+        <details>
+          <summary class="item"><div class="it-main"><span class="it-title">Recent requests</span></div></summary>
+          <ul class="plain log">
+            {u.recent.map((c, i) => (
+              <li key={i}>
+                <span class="muted">{new Date(c.at).toLocaleTimeString()}</span> {c.model}: {c.prompt} in, {c.completion} out{c.estimated && <span class="muted"> (estimated)</span>}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+      <div class="item">
+        <CopyButton text={asText} />
+        <button type="button" class="btn" onClick={() => void load()}>Refresh</button>
+        <button type="button" class="btn btn-danger" onClick={() => void send({ type: 'usage.clear' }).then(() => load())}>Reset</button>
+      </div>
+    </Group>
+  );
+}
+
 function Diagnostics() {
   const [entries, setEntries] = useState<DiagnosticEntry[]>([]);
   const load = () => send({ type: 'diagnostics.get' }).then((r) => r.ok && setEntries(r.data.entries));
@@ -203,6 +328,20 @@ export function SettingsPage(props: {
     const r = await send({ type: 'settings.set', update: u });
     if (r.ok) props.onSettings(r.data);
     else setNotice({ kind: 'error', text: `Could not save: ${r.error}` });
+  }
+
+  // The debugger permission is optional; Chrome asks the user when it is first turned on.
+  async function setDevTools(on: boolean) {
+    if (on) {
+      const granted = await chrome.permissions.request({ permissions: ['debugger'] });
+      if (!granted) {
+        setNotice({ kind: 'error', text: 'Developer tools access needs the "debugger" permission, which was not granted.' });
+        return;
+      }
+    } else {
+      await chrome.permissions.remove({ permissions: ['debugger'] });
+    }
+    await update({ devTools: on });
   }
 
   async function runTest() {
@@ -273,7 +412,12 @@ export function SettingsPage(props: {
 
             <AllModels models={models} />
 
-            <Group title="Agent" footer="Agent mode acts on your included tabs. Changes always ask first unless you granted an allowance.">
+            <Group title="Agent" footer="By default every change (typing, clicking buttons that change things, submitting forms) asks first. Passwords, card numbers and one-time codes are never typed, whatever you choose here.">
+              <Toggle title="Allow all actions" sub="Run typing, clicks and form submissions without asking each time" checked={settings.allowAllActions} onChange={(v) => void update({ allowAllActions: v })} />
+              {settings.allowAllActions && (
+                <Toggle title="Include irreversible actions" sub="Also skip approval for purchases, deletions and similar. Use with care." checked={settings.allowIrreversible} onChange={(v) => void update({ allowIrreversible: v })} />
+              )}
+              <Toggle title="Developer tools access" sub="Read the page's console and network log and use real mouse hover. Chrome will show a debugging banner on the tab." checked={settings.devTools} onChange={(v) => void setDevTools(v)} />
               <Toggle title="Start plans automatically" sub="Only when every step is read-only" checked={settings.planAutoStart} onChange={(v) => void update({ planAutoStart: v })} />
               <NumberItem title="Max steps per task" value={settings.maxSteps} min={1} max={200} onChange={(v) => void update({ maxSteps: v })} />
               <NumberItem title="Question budget" sub="Questions per task" value={settings.questionBudget} min={0} max={20} onChange={(v) => void update({ questionBudget: v })} />
@@ -295,6 +439,8 @@ export function SettingsPage(props: {
 
             <Allowances />
             <ActionLog />
+            <CopilotQuota signedIn={settings.apiKeySet} />
+            <TokenUsage />
             <Diagnostics />
 
             <Group title="Data">

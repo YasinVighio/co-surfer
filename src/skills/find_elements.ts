@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { elementLine } from '@/shared/snapshot';
+import { searchSource } from './search_page_source';
 import { originOfUrl, type SkillContext, type SkillResult, type Mode, type Risk } from './types';
 
 export const description =
@@ -34,6 +35,8 @@ export async function handler(args: z.infer<typeof schema>, ctx: SkillContext): 
     .filter((x) => args.includeHidden !== false || x.e.visible)
     .sort((a, b) => b.score - a.score || a.order - b.order);
 
+  // Nothing in the snapshot: look in the page source (hidden nodes, attributes, scripts) before giving up.
+  const fromSource = scored.length ? '' : await searchSource(ctx, tabId, args.query);
   const lines = scored.slice(0, LIMIT).map((x) => elementLine(x.e));
   const more = scored.length > LIMIT ? `\n(${scored.length - LIMIT} more not shown)` : '';
   return {
@@ -43,6 +46,8 @@ export async function handler(args: z.infer<typeof schema>, ctx: SkillContext): 
     origin: originOfUrl(snapshot.url),
     text: lines.length
       ? `${lines.join('\n')}${more}\nPick the control whose "near" text matches the item you mean.`
-      : 'No matching elements. Try other words (for example synonyms like cart, basket, bag), open the menu that might contain it, scroll to load more, or read the page.',
+      : fromSource
+        ? `Not in the visible controls, but found in the page source:\n${fromSource}\nHidden ones must be revealed first (use inspect_element to see what opens them).`
+        : 'No matching elements in the controls or the page source. Try other words (for example synonyms like cart, basket, bag), open the menu that might contain it, scroll to load more, or read the page.',
   };
 }

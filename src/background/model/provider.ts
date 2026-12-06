@@ -28,6 +28,8 @@ export interface GenerateParams {
 export interface GenerateResult {
   text: string;
   toolCalls: ToolCall[];
+  // As reported by the service; absent when it reported none.
+  usage?: { promptTokens: number; completionTokens: number };
 }
 
 // Provider-agnostic interface (ARCHITECTURE: Model integration).

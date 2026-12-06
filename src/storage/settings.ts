@@ -2,7 +2,7 @@ import { DEFAULT_SETTINGS, SettingsSchema, type Settings, type SettingsUpdate } 
 
 const KEY = 'settings';
 // The snapshot budget used to default to this; stored copies of the old default follow the new one.
-const OLD_SNAPSHOT_DEFAULT = 12_000;
+const OLD_SNAPSHOT_DEFAULTS = new Set([12_000, 24_000]);
 // A default saved from an earlier version that is not a real Copilot model ID is cleared, so the
 // default follows what GitHub actually offers.
 const NOT_REAL_MODEL_IDS = new Set(['claude-sonnet-5.5', 'claude-haiku-5.5', 'gemini-4-argon', 'gemini-4-hydrogen']);
@@ -12,7 +12,7 @@ const NOT_REAL_MODEL_IDS = new Set(['claude-sonnet-5.5', 'claude-haiku-5.5', 'ge
 // the others (such as the sign-in token).
 export async function loadSettings(): Promise<Settings> {
   const stored = ((await chrome.storage.local.get(KEY))[KEY] ?? {}) as Record<string, unknown>;
-  if (stored.snapshotMaxChars === OLD_SNAPSHOT_DEFAULT) delete stored.snapshotMaxChars;
+  if (OLD_SNAPSHOT_DEFAULTS.has(Number(stored.snapshotMaxChars))) delete stored.snapshotMaxChars;
   if (stored.integrationId === 'vscode-chat') delete stored.integrationId;
   if (NOT_REAL_MODEL_IDS.has(String(stored.model))) stored.model = '';
   const merged: Record<string, unknown> = { ...DEFAULT_SETTINGS };

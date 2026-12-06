@@ -25,7 +25,7 @@ export interface GateInput {
 }
 
 export type GateDecision =
-  | { action: 'run'; skill: SkillModule; args: unknown; risk: Risk; origin?: string; via: 'auto' | 'approved' | 'allowance' }
+  | { action: 'run'; skill: SkillModule; args: unknown; risk: Risk; origin?: string; via: 'auto' | 'approved' | 'allowance' | 'setting' }
   | { action: 'approve'; skill: SkillModule; args: unknown; approval: Approval }
   | { action: 'deny'; error: string; risk?: Risk; origin?: string };
 
@@ -79,6 +79,12 @@ export async function evaluate(input: GateInput): Promise<GateDecision> {
       args = re.data;
     }
     return { action: 'run', skill, args, risk, ...(origin ? { origin } : {}), via: 'approved' };
+  }
+
+  // "Allow all actions" is the user's own standing approval. Irreversible actions need their own switch.
+  const s = ctx.settings;
+  if (s.allowAllActions && (risk === 'write' || (risk === 'irreversible' && s.allowIrreversible))) {
+    return { action: 'run', skill, args, risk, ...(origin ? { origin } : {}), via: 'setting' };
   }
 
   // Content read from one site must not silently drive an action on another (FR-SAF-05).
